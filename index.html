@@ -343,6 +343,12 @@ a{color:inherit;text-decoration:none}
 .acct{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
   border-radius:999px;padding:5px 12px;font-size:11.5px;font-weight:600;color:var(--ink-2)}
 .acct .d{width:7px;height:7px;border-radius:50%;background:var(--green-2)}
+
+.del{width:28px;height:28px;border-radius:9px;flex:none;display:grid;place-items:center;color:#B4BBB6;background:transparent;transition:.12s}
+.del:active{background:var(--red-soft);color:var(--red)}
+.del svg{width:15px;height:15px}
+.del-lg{background:var(--card);border:1px solid var(--line);color:#8C948F;box-shadow:0 1px 2px rgba(20,33,28,.04)}
+.del-lg svg{width:18px;height:18px}
 </style>
 </head>
 <body>
@@ -380,7 +386,8 @@ const I = {
   pin:'<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>',
   note:'<path d="M4 5h16v11l-4 4H4z"/><path d="M16 20v-4h4M8 9h8M8 12.5h5"/>',
   filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
-  logout:'<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/>'
+  logout:'<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/>',
+  trash:'<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>'
 };
 const ic = (n, cls='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="${cls}">${I[n]}</svg>`;
 
@@ -644,6 +651,7 @@ function viewHome(){
         <div class="time past">${fmtShort(x.due).split(' ')[0]}<small>${MONTHS[parse(x.due).getMonth()].slice(0,3)}</small></div>
         <div class="body"><div class="t" style="font-weight:600">${x.title}</div>
           <div class="m"><span class="chip adj">${relDay(x.due)}</span></div></div>
+        <button class="del" onclick="event.preventDefault();delTask('${x.id}')">${ic('trash')}</button>
       </div>`).join('') || `<div class="empty">مفيش مهام متأخرة</div>`}</div>
   </section>
 
@@ -658,6 +666,17 @@ function viewHome(){
           <div class="p">${clientName(c.clientId)}</div></div>
         <div class="chev">${ic('chev')}</div></a>`;
     }).join('')}</div>
+  </section>
+  <section class="sec wrap">
+    <div class="card pad">
+      <div class="between"><div><div style="font-weight:700;font-size:13.5px">نسخة من بياناتك</div>
+        <div class="tiny muted">نزّل ملف تحفظه عندك، وترجّعه في أي وقت</div></div></div>
+      <div class="row" style="margin-top:12px;gap:8px">
+        <button class="btn ghost sm" style="flex:1" onclick="exportData()">${ic('doc')} تصدير البيانات</button>
+        <button class="btn ghost sm" style="flex:1" onclick="importData()">استيراد ملف</button>
+      </div>
+      <button class="btn ghost sm" style="width:100%;margin-top:8px;color:var(--red)" onclick="clearAll()">${ic('trash')} مسح البيانات والبدء من جديد</button>
+    </div>
   </section>
   <div class="footer-note">نسخة تجريبية للعرض — كل الأسماء والأرقام والمبالغ وهمية</div>
   ${navBar('')}`;
@@ -717,7 +736,8 @@ function viewCase(id){
     const ss = [...(c.sessions||[])].sort((a,b)=>(b.date).localeCompare(a.date));
     body = ss.length ? `<div class="card pad"><div class="tl">${ss.map(s => `
       <div class="tl-item ${s.date >= TODAY ? 'pending':'done'}">
-        <div class="tl-date">${dow(s.date)} ${fmtDate(s.date)} · ${s.time}</div>
+        <div class="tl-date">${dow(s.date)} ${fmtDate(s.date)} · ${s.time}
+          <button class="del" style="float:left;margin-top:-4px" onclick="delSession('${c.id}','${s.id}')">${ic('trash')}</button></div>
         <div class="tl-t">${s.purpose}</div>
         <div class="tl-m">${s.hall} — ${c.court}</div>
       </div>`).join('')}</div></div>` : `<div class="empty">مفيش جلسات مسجلة</div>`;
@@ -743,17 +763,20 @@ function viewCase(id){
         <div class="progress"><i style="width:${Math.min(100,Math.round(paid/c.fee*100))}%"></i></div>
       </div>
       <div class="sec-head" style="margin-top:18px"><h2>الدفعات</h2></div>
-      <div class="list">${(c.payments||[]).map(p => `<div class="money-row">
+      <div class="list">${(c.payments||[]).map((p,pi) => `<div class="money-row">
         <div><div class="t">${p.note}</div><div class="s">${fmtDate(p.date)}</div></div>
-        <div class="v pos num">+${money(p.amount)}</div></div>`).join('') || `<div class="empty">مفيش دفعات</div>`}</div>
+        <div class="row" style="gap:8px"><div class="v pos num">+${money(p.amount)}</div>
+          <button class="del" onclick="delPayment('${c.id}',${pi})">${ic('trash')}</button></div></div>`).join('') || `<div class="empty">مفيش دفعات</div>`}</div>
       <div class="sec-head" style="margin-top:18px"><h2>مصروفات على القضية</h2></div>
       <div class="list">${db.expenses.filter(e=>e.caseId===c.id).map(e => `<div class="money-row">
         <div><div class="t">${e.title}</div><div class="s">${fmtDate(e.date)}</div></div>
-        <div class="v neg num">−${money(e.amount)}</div></div>`).join('') || `<div class="empty">مفيش مصروفات</div>`}</div>
+        <div class="row" style="gap:8px"><div class="v neg num">−${money(e.amount)}</div>
+          <button class="del" onclick="delExpense('${e.id}')">${ic('trash')}</button></div></div>`).join('') || `<div class="empty">مفيش مصروفات</div>`}</div>
       <button class="btn ghost" style="margin-top:12px" onclick="openPayment('${c.id}')">${ic('money')} تسجيل دفعة</button>`;
   }
   return `
-  ${topBar({title:`قضية ${c.no} / ${c.year}`, sub:c.type, back:'cases', right:`<span class="chip ${st.c}"><i class="dot"></i>${st.t}</span>`})}
+  ${topBar({title:`قضية ${c.no} / ${c.year}`, sub:c.type, back:'cases',
+    right:`<button class="iconbtn del-lg" onclick="delCase('${c.id}')">${ic('trash')}</button>`})}
   <div class="wrap">
     <div class="card pad">
       <div class="case-title" style="font-size:16.5px">${c.subject}</div>
@@ -857,7 +880,8 @@ function viewClient(id){
   const cs = db.cases.filter(c => c.clientId === cl.id);
   const paid = cs.reduce((s,c)=>s+paidOf(c),0), owed = cs.reduce((s,c)=>s+owedOf(c),0);
   return `
-  ${topBar({title:cl.name, sub:cl.kind==='company'?'موكل — شركة':'موكل — فرد', back:'clients'})}
+  ${topBar({title:cl.name, sub:cl.kind==='company'?'موكل — شركة':'موكل — فرد', back:'clients',
+    right:`<button class="iconbtn del-lg" onclick="delClient('${cl.id}')">${ic('trash')}</button>`})}
   <div class="wrap">
     <div class="card pad">
       <div class="row">
@@ -1029,6 +1053,111 @@ function addNote(caseId){
   c.notes = c.notes || [];
   c.notes.unshift({date:TODAY, text:txt});
   save(); render(); toast('اتحفظت الملاحظة ✓');
+}
+
+
+
+/* ---------- delete + clear ---------- */
+function confirmAsk(title, text, onYes){
+  sheet(`<h3>${title}</h3><div class="hint">${text}</div>
+    <button class="btn" style="background:var(--red)" onclick="__doDelete()">${ic('trash')} أيوه، امسح</button>
+    <button class="btn ghost" style="margin-top:8px" onclick="closeSheet()">إلغاء</button>`);
+  window.__doDelete = function(){ closeSheet(); onYes(); };
+}
+
+function delCase(id){
+  confirmAsk('مسح القضية', 'هتتمسح القضية ومعاها جلساتها وملاحظاتها ومستنداتها وأتعابها. مش هينفع نرجّعها إلا من نسخة محفوظة عندك.', function(){
+    db.cases = db.cases.filter(function(c){ return c.id !== id; });
+    db.expenses = (db.expenses||[]).filter(function(e){ return e.caseId !== id; });
+    db.tasks = (db.tasks||[]).filter(function(t){ return t.caseId !== id; });
+    save(); ui.caseTab = 'sessions'; location.hash = '#/cases'; render(); toast('اتمسحت القضية');
+  });
+}
+
+function delClient(id){
+  const n = db.cases.filter(function(c){ return c.clientId === id; }).length;
+  confirmAsk('مسح الموكل', n ? 'الموكل عنده ' + n + ' قضية. امسح القضايا الأول أو امسحهم كلهم من الإعدادات.' : 'هيتشال الموكل من القائمة.', function(){
+    if (n) { toast('فيه قضايا مربوطة بالموكل'); return; }
+    db.clients = db.clients.filter(function(c){ return c.id !== id; });
+    save(); location.hash = '#/clients'; render(); toast('اتمسح الموكل');
+  });
+}
+
+function delSession(caseId, sid){
+  confirmAsk('مسح الجلسة', 'هتتشال من تقويم المكتب ومن القضية.', function(){
+    const c = getCase(caseId); if (!c) return;
+    c.sessions = (c.sessions||[]).filter(function(s){ return s.id !== sid; });
+    save(); render(); toast('اتمسحت الجلسة');
+  });
+}
+
+function delPayment(caseId, idx){
+  confirmAsk('مسح الدفعة', 'هتتشال من حساب الأتعاب.', function(){
+    const c = getCase(caseId); if (!c) return;
+    c.payments = (c.payments||[]).filter(function(p,i){ return i !== idx; });
+    save(); render(); toast('اتمسحت الدفعة');
+  });
+}
+
+function delExpense(id){
+  confirmAsk('مسح المصروف', 'هيتشال من مصروفات القضية.', function(){
+    db.expenses = (db.expenses||[]).filter(function(e){ return e.id !== id; });
+    save(); render(); toast('اتمسح المصروف');
+  });
+}
+
+function delTask(id){
+  confirmAsk('مسح المهمة', 'هتتشال من قائمة المهام.', function(){
+    db.tasks = (db.tasks||[]).filter(function(t){ return t.id !== id; });
+    save(); render(); toast('اتمسحت المهمة');
+  });
+}
+
+function clearAll(){
+  confirmAsk('مسح كل البيانات والبدء من جديد', 'هتتمسح كل القضايا والموكلين والجلسات والأتعاب والمصروفات والمهام من الحساب ده. نزّل نسخة الأول لو عايز تحتفظ بيها.', function(){
+    db.cases = []; db.clients = []; db.expenses = []; db.tasks = [];
+    save(); location.hash = '#/'; render(); toast('المكتب بقى فاضي — ابدأ من جديد');
+  });
+}
+
+/* ---------- export / import ---------- */
+function exportData(){
+  const stamp = new Date().toISOString().slice(0,10);
+  const payload = { app:'ميزان', exported_at:new Date().toISOString(), office:(db.office||''), data:db };
+  const text = JSON.stringify(payload, null, 2);
+  try {
+    const blob = new Blob([text], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'mizan-' + stamp + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    toast('اتنزلت نسخة على جهازك');
+  } catch(e){
+    toast('المتصفح مش سامح بالتنزيل هنا');
+  }
+}
+
+function importData(){
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = function(){
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = function(){
+      try {
+        const j = JSON.parse(String(r.result));
+        const data = j && j.data ? j.data : j;
+        if (!data || !Array.isArray(data.cases)) throw new Error('bad');
+        db = data;
+        try { localStorage.setItem(STORE, JSON.stringify(db)); } catch(e){}
+        if (typeof schedulePush === 'function') schedulePush();
+        render(); toast('اترجع الملف ✓');
+      } catch(e){ toast('الملف مش نسخة صحيحة من ميزان'); }
+    };
+    r.readAsText(f);
+  };
+  inp.click();
 }
 
 /* ---------------- routing ---------------- */
