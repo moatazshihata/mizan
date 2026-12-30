@@ -1149,11 +1149,17 @@ save = function(){
 };
 
 async function startCloud(acc){
+  writeSession({
+    access_token: acc.access_token,
+    refresh_token: acc.refresh_token,
+    email: acc.user ? acc.user.email : '',
+    office: '', office_id: ''
+  });
   const office = await fetchOffice();
   writeSession({
     access_token: acc.access_token,
     refresh_token: acc.refresh_token,
-    email: acc.user ? acc.user.email : (session && session.email) || '',
+    email: session.email,
     office: office.name,
     office_id: office.id
   });
