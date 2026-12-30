@@ -6,7 +6,12 @@
 <meta name="theme-color" content="#0E3B2E">
 <meta name="description" content="ميزان — إدارة مكتب المحاماة: قضايا، جلسات، موكلين، وأتعاب. نسخة تجريبية.">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ميزان">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>ميزان — إدارة مكتب المحاماة</title>
 <style>
 @font-face{font-family:'Cairo';font-style:normal;font-weight:300 900;font-display:swap;
@@ -1049,6 +1054,11 @@ function boot(){
 }
 document.addEventListener('DOMContentLoaded', boot);
 
+</script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
 </script>
 </body>
 </html>
