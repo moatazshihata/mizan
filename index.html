@@ -1148,7 +1148,10 @@ save = function(){
   schedulePush();
 };
 
+function ensureRouter(){ if (!window.__routerOn){ window.__routerOn = true; window.addEventListener('hashchange', function(){ render(); }); } }
+
 async function startCloud(acc){
+  ensureRouter();
   writeSession({
     access_token: acc.access_token,
     refresh_token: acc.refresh_token,
@@ -1242,6 +1245,7 @@ function arErr(m){
 }
 
 function enterDemo(){
+  ensureRouter();
   writeSession(null);
   load();
   location.hash = '#/';
@@ -1249,6 +1253,7 @@ function enterDemo(){
 }
 
 async function bootCloud(){
+  ensureRouter();
   session = readSession();
   if (session && session.access_token){
     try {
