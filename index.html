@@ -1085,10 +1085,28 @@ function writeSession(s){
   try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch(e){}
 }
 
+async function refreshSession(){
+  if (!session || !session.refresh_token) throw new Error('انتهت الجلسة');
+  const r = await fetch(SUPABASE.url + '/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST',
+    headers: { 'apikey': SUPABASE.anon, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: session.refresh_token })
+  });
+  const j = await r.json().catch(function(){ return null; });
+  if (!r.ok || !j || !j.access_token) throw new Error('انتهت الجلسة');
+  writeSession(Object.assign({}, session, { access_token: j.access_token, refresh_token: j.refresh_token }));
+}
+
 async function sapi(path, opts = {}){
-  const headers = Object.assign({ 'apikey': SUPABASE.anon, 'Content-Type': 'application/json' }, opts.headers || {});
+  const retry = opts.__retry;
+  const clean = Object.assign({}, opts); delete clean.__retry;
+  const headers = Object.assign({ 'apikey': SUPABASE.anon, 'Content-Type': 'application/json' }, clean.headers || {});
   if (session && session.access_token) headers['Authorization'] = 'Bearer ' + session.access_token;
-  const res = await fetch(SUPABASE.url + path, Object.assign({}, opts, { headers }));
+  const res = await fetch(SUPABASE.url + path, Object.assign({}, clean, { headers }));
+  if (res.status === 401 && session && session.refresh_token && !retry){
+    await refreshSession();
+    return sapi(path, Object.assign({}, clean, { __retry: true }));
+  }
   let body = null;
   try { body = await res.json(); } catch(e){}
   if (!res.ok) {
