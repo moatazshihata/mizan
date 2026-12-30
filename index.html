@@ -328,6 +328,21 @@ a{color:inherit;text-decoration:none}
 .kv .k{color:var(--muted);font-size:12.5px}
 .kv .v{font-weight:600;text-align:end}
 .avatar-lg{width:56px;height:56px;border-radius:17px;display:grid;place-items:center;font-weight:700;font-size:19px;background:linear-gradient(150deg,var(--green-2),var(--green));color:#F4EFDC}
+
+/* ---------- auth ---------- */
+.auth{padding:44px 18px 20px;max-width:420px;margin:0 auto}
+.auth-head{text-align:center;margin-bottom:22px}
+.auth-mark{width:64px;height:64px;border-radius:20px;margin:0 auto 12px;display:grid;place-items:center;
+  background:linear-gradient(150deg,var(--green-2),var(--green));color:#EFDDA8;
+  box-shadow:0 18px 36px -18px rgba(14,59,46,.9), inset 0 1px 0 rgba(255,255,255,.16)}
+.auth-mark svg{width:32px;height:32px}
+.auth-title{font-size:26px;font-weight:700;letter-spacing:-.5px}
+.auth-sub{font-size:13px;color:var(--muted);margin-top:2px}
+.auth-msg{font-size:12.5px;color:var(--green-2);text-align:center;margin-top:10px;min-height:16px}
+.auth-msg.bad{color:var(--red)}
+.acct{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
+  border-radius:999px;padding:5px 12px;font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.acct .d{width:7px;height:7px;border-radius:50%;background:var(--green-2)}
 </style>
 </head>
 <body>
@@ -364,7 +379,8 @@ const I = {
   phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
   pin:'<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>',
   note:'<path d="M4 5h16v11l-4 4H4z"/><path d="M16 20v-4h4M8 9h8M8 12.5h5"/>',
-  filter:'<path d="M4 6h16M7 12h10M10 18h4"/>'
+  filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
+  logout:'<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/>'
 };
 const ic = (n, cls='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="${cls}">${I[n]}</svg>`;
 
@@ -592,7 +608,8 @@ function viewHome(){
   const soon = allSessions().filter(s => s.date > TODAY).slice(0,3);
   const pct = Math.min(100, Math.round(t.paid / t.agreed * 100));
   return `
-  ${topBar({title:OFFICE, sub:`${dow(TODAY)} ${fmtDate(TODAY)}`})}
+  ${topBar({title:(db.office || OFFICE), sub:`${dow(TODAY)} ${fmtDate(TODAY)}`,
+    right: (session ? `<button class="iconbtn" onclick="signOut()" title="خروج">${ic('logout')}</button>` : '')})}
   <section class="hero">
     <div class="hd">
       <div><div class="k">أتعاب محصلة من إجمالي المتفق</div>
@@ -1048,11 +1065,193 @@ function render(){
 }
 
 function boot(){
+  if (typeof SUPABASE !== 'undefined' && SUPABASE.url && SUPABASE.url.indexOf('http') === 0){ bootCloud(); return; }
   load();
   window.addEventListener('hashchange', () => { render(); });
   render();
 }
 document.addEventListener('DOMContentLoaded', boot);
+
+/* ===== cloud: accounts, per-office server storage ===== */
+const SUPABASE = { url: 'https://fyuvociejdbtvdfkjicm.supabase.co', anon: 'sb_publishable_6MAjJVGyxwgFko3B448L9g_lEk1Tmec' };
+const SESSION_KEY = 'mizan.session.v1';
+let session = null;
+let cloudSaveTimer = null;
+let cloudBusy = false;
+
+function readSession(){ try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch(e){ return null; } }
+function writeSession(s){
+  session = s;
+  try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch(e){}
+}
+
+async function sapi(path, opts = {}){
+  const headers = Object.assign({ 'apikey': SUPABASE.anon, 'Content-Type': 'application/json' }, opts.headers || {});
+  if (session && session.access_token) headers['Authorization'] = 'Bearer ' + session.access_token;
+  const res = await fetch(SUPABASE.url + path, Object.assign({}, opts, { headers }));
+  let body = null;
+  try { body = await res.json(); } catch(e){}
+  if (!res.ok) {
+    const msg = (body && (body.msg || body.message || body.error_description || body.error)) || ('HTTP ' + res.status);
+    throw new Error(msg);
+  }
+  return body;
+}
+
+async function signUp(email, password, office){
+  const body = await sapi('/auth/v1/signup', { method: 'POST', body: JSON.stringify({ email, password, data: { office_name: office } }) });
+  if (!body || !body.access_token) throw new Error('المشروع محتاج تأكيد الإيميل. جرب تسجيل الدخول بعد التأكيد.');
+  return body;
+}
+
+async function signIn(email, password){
+  return await sapi('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) });
+}
+
+async function fetchOffice(){
+  const rows = await sapi('/rest/v1/members?select=office_id,offices(name)');
+  if (!rows || !rows.length) throw new Error('مفيش مكتب مربوط بالحساب ده');
+  return { id: rows[0].office_id, name: (rows[0].offices && rows[0].offices.name) || 'مكتب' };
+}
+
+async function fetchState(officeId){
+  const rows = await sapi('/rest/v1/state?select=data&office_id=eq.' + officeId);
+  return (rows && rows[0] && rows[0].data) || null;
+}
+
+async function pushState(){
+  if (!session || !session.office_id) return;
+  cloudBusy = true;
+  try {
+    await sapi('/rest/v1/state?on_conflict=office_id', {
+      method: 'POST',
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ office_id: session.office_id, data: db, updated_at: new Date().toISOString() }])
+    });
+    session.savedAt = new Date().toISOString();
+    writeSession(session);
+  } catch(e){
+    toast('مش قادر يحفظ على السيرفر — هحاول تاني');
+  } finally { cloudBusy = false; }
+}
+
+function schedulePush(){
+  if (!session || !session.office_id) return;
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(pushState, 700);
+}
+
+/* keep localStorage save, add server push */
+const _localSave = save;
+save = function(){
+  _localSave();
+  schedulePush();
+};
+
+async function startCloud(acc){
+  const office = await fetchOffice();
+  writeSession({
+    access_token: acc.access_token,
+    refresh_token: acc.refresh_token,
+    email: acc.user ? acc.user.email : (session && session.email) || '',
+    office: office.name,
+    office_id: office.id
+  });
+  const remote = await fetchState(office.id);
+  if (remote && Object.keys(remote).length && remote.cases){
+    db = remote;
+  } else {
+    db = seed();
+    db.office = office.name;
+    await pushState();
+  }
+  try { localStorage.setItem(STORE, JSON.stringify(db)); } catch(e){}
+  location.hash = '#/';
+  render();
+}
+
+function signOut(){
+  writeSession(null);
+  db = seed();
+  try { localStorage.setItem(STORE, JSON.stringify(db)); } catch(e){}
+  render();
+}
+
+/* ---------- auth screen ---------- */
+let authMode = 'in';
+
+function renderAuth(){
+  const isIn = authMode === 'in';
+  document.getElementById('app').innerHTML = `
+  <div class="auth">
+    <div class="auth-head">
+      <div class="auth-mark">${ic('gavel')}</div>
+      <div class="auth-title">ميزان</div>
+      <div class="auth-sub">إدارة مكتب المحاماة</div>
+    </div>
+    <div class="card pad">
+      <div class="tabs" style="margin:0 0 16px">
+        <button class="${isIn ? 'on' : ''}" onclick="setAuth('in')">دخول</button>
+        <button class="${isIn ? '' : 'on'}" onclick="setAuth('up')">حساب جديد</button>
+      </div>
+      ${isIn ? '' : `<div class="field"><label>اسم المكتب</label><input id="a_office" placeholder="مكتب ... للمحاماة"></div>`}
+      <div class="field"><label>الإيميل</label><input id="a_email" type="email" inputmode="email" dir="ltr" placeholder="name@office.com"></div>
+      <div class="field"><label>كلمة السر</label><input id="a_pass" type="password" dir="ltr" placeholder="٦ حروف على الأقل"></div>
+      <button class="btn" onclick="${isIn ? 'doSignIn()' : 'doSignUp()'}">${ic('check')} ${isIn ? 'دخول' : 'إنشاء الحساب'}</button>
+      <div class="auth-msg" id="a_msg"></div>
+    </div>
+    <button class="btn ghost" style="margin-top:12px" onclick="enterDemo()">تجربة من غير حساب (بيانات على الجهاز)</button>
+    <div class="footer-note">الحساب بيخلي بيانات مكتبك على السيرفر وتفتحها من أي جهاز.<br>التجربة من غير حساب بتحفظ على الجهاز بس.</div>
+  </div>`;
+}
+
+function setAuth(m){ authMode = m; renderAuth(); }
+function authMsg(t, bad){ const el = document.getElementById('a_msg'); if (el){ el.textContent = t; el.className = 'auth-msg' + (bad ? ' bad' : ''); } }
+
+async function doSignIn(){
+  const email = document.getElementById('a_email').value.trim();
+  const pass = document.getElementById('a_pass').value;
+  if (!email || !pass){ authMsg('اكتب الإيميل وكلمة السر', true); return; }
+  authMsg('بيدخل...');
+  try { const acc = await signIn(email, pass); await startCloud(acc); }
+  catch(e){ authMsg(arErr(e.message), true); }
+}
+
+async function doSignUp(){
+  const office = document.getElementById('a_office').value.trim();
+  const email = document.getElementById('a_email').value.trim();
+  const pass = document.getElementById('a_pass').value;
+  if (!office || !email || pass.length < 6){ authMsg('اكتب اسم المكتب وإيميل وكلمة سر ٦ حروف على الأقل', true); return; }
+  authMsg('بينشئ الحساب...');
+  try { const acc = await signUp(email, pass, office); await startCloud(acc); }
+  catch(e){ authMsg(arErr(e.message), true); }
+}
+
+function arErr(m){
+  if (/Invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر غلط';
+  if (/already registered/i.test(m)) return 'الإيميل ده متسجل قبل كده — جرب تسجيل الدخول';
+  if (/Password should be/i.test(m)) return 'كلمة السر قصيرة';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'مفيش اتصال بالسيرفر';
+  return m;
+}
+
+function enterDemo(){
+  writeSession(null);
+  load();
+  location.hash = '#/';
+  render();
+}
+
+async function bootCloud(){
+  session = readSession();
+  if (session && session.access_token){
+    try {
+      const remote = await fetchState(session.office_id);
+      if (remote && remote.cases) { db = remote; try { localStorage.setItem(STORE, JSON.stringify(db)); } catch(e){} render(); return; }
+    } catch(e){ /* fall through to auth */ }
+  }
+  renderAuth();
+}
 
 </script>
 <script>
